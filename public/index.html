@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Football Analytics AI | Premium</title>
+    <script src="https://cdn.plot.ly/plotly-2.24.1.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="bg-orbs">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+        <div class="orb orb-3"></div>
+    </div>
+
+    <div class="sidebar">
+        <div class="brand">
+            <div class="logo-box">
+                <i class="fa-solid fa-futbol"></i>
+            </div>
+            <div>
+                <h2>TACTICAL</h2>
+                <span class="badge">PRO AI</span>
+            </div>
+        </div>
+        <nav>
+            <a href="#" class="active" data-target="eda"><i class="fa-solid fa-chart-pie"></i> Exploratory Data</a>
+            <a href="#" data-target="engineering"><i class="fa-solid fa-cogs"></i> Feature Engineering</a>
+            <a href="#" data-target="shotmap"><i class="fa-solid fa-map-location-dot"></i> Spatial Shot Map</a>
+            <a href="#" data-target="predictor"><i class="fa-solid fa-microchip"></i> Match Predictor</a>
+            <a href="#" data-target="metrics"><i class="fa-solid fa-radar-chart"></i> Rendimiento ML</a>
+            <a href="#" data-target="comparative"><i class="fa-solid fa-ranking-star"></i> Comparativa Modelos</a>
+            <a href="#" data-target="conclusions"><i class="fa-solid fa-flag-checkered"></i> Conclusión</a>
+        </nav>
+        <div class="info">
+            <div class="status-dot"></div> Data Backend Activo
+        </div>
+    </div>
+
+    <main class="content">
+        <header>
+            <p class="subtitle" id="page-subtitle">Module 01</p>
+            <h1 id="page-title">Exploratory Data Analysis</h1>
+        </header>
+
+        <!-- EDA SECTION -->
+        <section id="eda" class="page active">
+            <div class="grid-cards">
+                <div class="card premium-glass">
+                    <div class="card-header">
+                        <h3>Impacto Táctico: Big Chance</h3>
+                        <i class="fa-solid fa-bolt"></i>
+                    </div>
+                    <div id="chart-bc" class="chart"></div>
+                </div>
+                <div class="card premium-glass">
+                    <div class="card-header">
+                        <h3>Ventana de Oportunidad (Clutch)</h3>
+                        <i class="fa-solid fa-stopwatch"></i>
+                    </div>
+                    <div id="chart-time" class="chart"></div>
+                </div>
+                <div class="card premium-glass">
+                    <div class="card-header">
+                        <h3>Distribución de Distancia x Gol</h3>
+                        <i class="fa-solid fa-ruler-horizontal"></i>
+                    </div>
+                    <div id="chart-dist" class="chart"></div>
+                </div>
+                 <div class="card premium-glass">
+                    <div class="card-header">
+                        <h3>Tasa Conversión (Pie vs Cabeza)</h3>
+                        <i class="fa-solid fa-shoe-prints"></i>
+                    </div>
+                    <div id="chart-head" class="chart"></div>
+                </div>
+            </div>
+            <div class="text-insight gradient-border">
+                <div class="insight-content">
+                    <i class="fa-solid fa-lightbulb"></i>
+                    <p><strong>Desbalance de Clases Detectado:</strong> Goles son eventos altamente atípicos (~11.2%). Además se observa que la cabeza es ineficiente y hay un solapamiento en la distribución de la distancia: tiros fallados ocurren desde la misma ubicación que goles válidos, lo cual valida que la predicción <strong>no depende únicamente de la posición absoluta</strong>.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- FEATURE ENGINEERING SECTION -->
+        <section id="engineering" class="page">
+            <div class="premium-glass" style="margin-bottom: 2rem;">
+                <h2 style="margin-bottom: 20px; font-size: 2rem;"><i class="fa-solid fa-compass-drafting" style="color:var(--accent)"></i> Transformación de Coordenadas y Feature Engineering</h2>
+                
+                <div class="grid-cards" style="margin-top: 30px;">
+                    <div class="card premium-glass" style="background: rgba(0,0,0,0.3);">
+                        <h4 style="color:var(--accent); font-size:1.2rem; margin-bottom: 15px;"><i class="fa-solid fa-ruler-combined"></i> 1. Derivación de la Distancia Euclidiana</h4>
+                        <p class="highlight-text">
+                            El dataset original entrega las coordenadas de los remates en un mapa estandarizado de `100x100`. Analizar las posiciones crudas `[x, y]` resulta subóptimo debido a la alta correlación lineal. Al aplicar la norma euclidiana hacia el punto central de la meta objetivo `P_g(100, 50)`, obuvimos una métrica robusta de lejanía absoluta:
+                        </p>
+                        <div style="background: #111; padding: 15px; border-radius: 8px; font-family: monospace; color: #00f3ff; margin-top: 15px; text-align: center; font-size: 1.1rem; border: 1px solid var(--glass-border);">
+                            distancia = √ [ (100 - x)² + (50 - y)² ]
+                        </div>
+                        <p class="highlight-text" style="margin-top: 15px;">
+                            Al testear el modelo se demostró que el coeficiente de Pearson entre `x` y `distancia` alcanzó un límite de <b>-0.89</b>. En modelos paramétricos como la Regresión Logística, esto genera severa multicolinealidad, justificando la exclusión de `x` en favor del vector no-lineal de distancia.
+                        </p>
+                    </div>
+
+                    <div class="card premium-glass" style="background: rgba(0,0,0,0.3);">
+                        <h4 style="color:var(--accent); font-size:1.2rem; margin-bottom: 15px;"><i class="fa-solid fa-angle-right" style="color: var(--facc15)"></i> 2. Cálculo Poligonal del Ángulo de Visión</h4>
+                        <p class="highlight-text">
+                            Estar a 10 metros directamente al centro de la meta no es igual que estar a 10 metros en la línea final del campo. Para otorgar un multiplicador sigmoidal, se reconstruyó el triángulo formado por el tirador y los dos postes usando la Ley de Cosenos:
+                        </p>
+                        <div style="background: #111; padding: 15px; border-radius: 8px; font-family: monospace; color: #facc15; margin-top: 15px; text-align: center; font-size: 1.1rem; border: 1px solid var(--glass-border);">
+                            ángulo(θ) = arccos ((a² + b² - c²) / 2ab)
+                        </div>
+                        <p class="highlight-text" style="margin-top: 15px;">
+                            Donde `a` y `b` son las distancias a cada poste (y = 45.2, y = 54.8) y `c = 9.6` la longitud del arco. Remates donde <b>θ > 1.5 radianes</b> detonaron conversiones dramáticamente superiores (>40%).
+                        </p>
+                    </div>
+                </div>
+
+                <div class="premium-glass" style="background: rgba(124, 58, 237, 0.1); border-left: 4px solid var(--accent-secondary); margin-top: 10px;">
+                    <h4 style="color:#fff; font-size:1.2rem; margin-bottom: 10px;"><i class="fa-solid fa-filter"></i> 3. Desanidamiento de 'Qualifiers' Cualitativos</h4>
+                    <p class="highlight-text">
+                        Además de la geometría, se realizó un proceso masivo de 'Feature Extraction' parseando el JSON anidado de WhoScored/Opta. Convertimos propiedades esotéricas de <i>Strings</i> en validadores Binarios (One-Hot Encoding lógico): `is_big_chance (Q214)`, `es_cabeza (Q15)`, `one_touch (Q18)`. Como demostró el Gráfico EDA de conversiones por cabeza, la posición polar pierde total validez estadística si la extremidad de remate es un factor ineficiente por defecto físico de fuerza.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- SHOTMAP SECTION -->
+        <section id="shotmap" class="page">
+            <div class="filters premium-glass">
+                <div class="filter-group">
+                    <label><i class="fa-solid fa-crosshairs"></i> Resultado Output</label>
+                    <select id="filter-goal">
+                        <option value="all">Modelo Completo (Ver Todos)</option>
+                        <option value="1">Sólo Goles (Rojo/Neon)</option>
+                        <option value="0">Sólo Fallos (Translucidos)</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label><i class="fa-solid fa-weight-hanging"></i> Filtro de xG Predictivo Superior a: <span id="xg-val" class="highlight-neon">0.00</span></label>
+                    <input type="range" id="filter-xg" min="0" max="1" step="0.05" value="0">
+                </div>
+            </div>
+            
+            <div class="map-container premium-glass" style="padding:10px;">
+                <div class="map-overlay">Algoritmo XGBoost - Spatial Weights</div>
+                <div id="ptich-plotly" style="width: 100%; height: 600px;"></div>
+            </div>
+        </section>
+
+        <!-- PREDICTOR SECTION -->
+        <section id="predictor" class="page">
+            <div class="predictor-ui premium-glass">
+                <div class="selectors">
+                    <div class="team-select">
+                        <label>HOME TEAM</label>
+                        <div class="select-wrapper">
+                            <select id="team-a"></select><i class="fa-solid fa-chevron-down"></i>
+                        </div>
+                    </div>
+                    <div class="vs-badge">VS</div>
+                    <div class="team-select">
+                        <label>AWAY TEAM</label>
+                        <div class="select-wrapper">
+                            <select id="team-b"></select><i class="fa-solid fa-chevron-down"></i>
+                        </div>
+                    </div>
+                </div>
+                
+                <h3 style="text-align:center; color:var(--text-muted); font-size:1.4rem; font-family:'Space Grotesk'; margin: 2rem 0;">Regresión Total Goals (Ridge)</h3>
+                <div class="center-metric">
+                    <div class="big-metric gradient-text-2" id="res-goals">0.0</div>
+                    <p class="sub-metric">Goles Esperados en el Reloj (Ponderado para Over/Under)</p>
+                </div>
+
+                <div class="pred-results">
+                    <div class="prob-box p-home">
+                         <i class="fa-solid fa-shield-halved"></i>
+                        <h4>Local (H)</h4>
+                        <div class="score" id="res-home">0%</div>
+                    </div>
+                    <div class="prob-box p-draw">
+                        <i class="fa-solid fa-equals"></i>
+                        <h4>Empate (D)</h4>
+                        <div class="score" id="res-draw">0%</div>
+                    </div>
+                    <div class="prob-box p-away">
+                        <i class="fa-solid fa-jet-fighter"></i>
+                        <h4>Visitante (A)</h4>
+                        <div class="score" id="res-away">0%</div>
+                    </div>
+                </div>
+                
+                <div class="chart-wrapper">
+                    <div id="chart-pie" class="chart small-chart"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- METRICS SECTION (Logistic ONLY originally) -->
+        <section id="metrics" class="page">
+             <div class="grid-cards">
+                 <div class="card premium-glass">
+                    <div class="card-header">
+                        <h3>Matriz de Confusión Base (Logística)</h3>
+                        <i class="fa-solid fa-chess-board"></i>
+                    </div>
+                    <div id="chart-cm" class="chart"></div>
+                </div>
+                <div class="card premium-glass flex-col-center">
+                    <div class="icon-huge"><i class="fa-solid fa-rocket"></i></div>
+                    <h3 class="gradient-text-1" style="font-size: 1.8rem; margin: 10px 0;">+0.36% Alpha VS Bet365</h3>
+                    <p class="highlight-text" style="text-align: center;">El modelo Multinomial anula la varianza estructurando un <b>rendimiento de >50.16% de efectividad superando la base comercial</b>. Valida que es posible generar retornos (EV+) pre-partido.</p>
+                </div>
+            </div>
+        </section>
+
+         <!-- COMPARATIVE SECTION -->
+        <section id="comparative" class="page">
+            <div class="premium-glass">
+                <h3 style="font-size: 1.6rem; color: #fff;">Escalabilidad Analítica de Algoritmos</h3>
+                <p class="highlight-text" style="margin-top:10px; margin-bottom: 30px;">Comparación directa de 3 generaciones diferentes de modelado (Funciones Lineales Acotadas vs. Árboles Paralelizados vs. Ensamblado de Penalidad Secuencial).</p>
+                <div id="chart-compare" class="chart"></div>
+            </div>
+            <div class="text-insight gradient-border">
+                <div class="insight-content">
+                    <i class="fa-solid fa-chart-line"></i>
+                    <p><strong>El Triunfo del Contexto No-Lineal:</strong> Mientras la Regresión Logística asume el impacto de la coordenada X de manera lineal constante, <b>XGBoost</b> captura por diseño que la caída estadística exponencial fuera del área exige "cortes" espaciales en los árboles, superando cómodamente la barrera de .90 AUC-ROC.</p>
+                </div>
+            </div>
+        </section>
+        
+        <!-- CONCLUSIONS -->
+        <section id="conclusions" class="page">
+            <div class="premium-glass">
+                <div class="card-header" style="border-bottom:1px solid var(--glass-border); margin-bottom: 2rem;">
+                    <h3 class="gradient-text-1" style="font-size:2.5rem; font-family:'Space Grotesk'">Hallazgos Deportivos y Conclusiones Técnicas</h3>
+                    <i class="fa-solid fa-flag-checkered" style="font-size: 2rem;"></i>
+                </div>
+                
+                <div class="grid-cards">
+                    <div class="card premium-glass" style="background: rgba(16, 185, 129, 0.05); border-left: 4px solid #10b981;">
+                        <h4 style="color:#10b981; font-size:1.3rem; margin-bottom: 15px;"><i class="fa-solid fa-dice" style="margin-right: 10px;"></i>1. Estocasticidad del Deporte</h4>
+                        <p class="highlight-text">
+                            Se comprobó empíricamente mediante el MSE de nuestra Regresión Ridge y el límite de ~50% de Accuracy en nuestra clasificación Multinomial, que el fútbol es intrínsecamente estocástico. El azar dicta el resultado general del partido; sin embargo, extraer ventajas de <b style="color:#fff;">+0.36% a las matrices probabilísticas de operadores como Bet365</b> certifica la existencia real de "Varianza Explotable" o <i>Expected Value</i> positivo antes de que la casa ajuste cuotas.
+                        </p>
+                    </div>
+
+                    <div class="card premium-glass" style="background: rgba(244, 63, 94, 0.05); border-left: 4px solid #f43f5e;">
+                        <h4 style="color:#f43f5e; font-size:1.3rem; margin-bottom: 15px;"><i class="fa-solid fa-brain" style="margin-right: 10px;"></i>2. Victoria de la No-Linealidad</h4>
+                        <p class="highlight-text">
+                            La barrera invisible de rendimiento no dependía de la pureza de los datos, dependía del algoritmo. Al transicionar de modelos logísticos planos a un entorno <b>XGBoost (Gradient Boosting)</b>, el Área Bajo la Curva ROC (AUC) superó masivamente el grado <b>0.90</b>. Esto prueba que el fútbol sigue lógicas condicionales ("SI el jugador está en el área, Y SI el balón es de aire, ENTONCES...") que sólo los Árboles de Decisión pueden mapear de forma nativa sin forzar polinomios.
+                        </p>
+                    </div>
+
+                    <div class="card premium-glass" style="background: rgba(0, 243, 255, 0.05); border-left: 4px solid #00f3ff;">
+                        <h4 style="color:#00f3ff; font-size:1.3rem; margin-bottom: 15px;"><i class="fa-solid fa-chart-line" style="margin-right: 10px;"></i>3. Inteligencia Táctica (El Valor de la X)</h4>
+                        <p class="highlight-text">
+                            El análisis Exploratorio y de Correlación dictaminó que la geolocalización desnuda no es soberana. <b>Un remate cercano puede fallar estrepitosamente si está flanqueado por defensas.</b> Variables estructuradas desde etiquetas abstractas (<i>Big Chance, Open Play, One Touch</i>) actuaron como multiplicadores absolutos transformando ruido posicional en una métrica robusta de <i>Expected Goals (xG)</i> altamente fidedigna.
+                        </p>
+                    </div>
+
+                    <div class="card premium-glass" style="background: rgba(167, 139, 250, 0.05); border-left: 4px solid #a78bfa;">
+                        <h4 style="color:#a78bfa; font-size:1.3rem; margin-bottom: 15px;"><i class="fa-solid fa-user-tie" style="margin-right: 10px;"></i>4. Aplicación Comercial y Scouting</h4>
+                        <p class="highlight-text">
+                            El ensamble de este ecosistema ML permite dos salidas corporativas directas. La primera, <b>Auditoría de Rendimiento</b>: Comparar los Goles Reales de un Delantero VS. su `xG` proyectado por el modelo, descubriendo si su racha es sostenible o es suerte pura. La segunda, la <b>Gestión de Inversión y Riesgos</b> usando el predictor `Ridge Total Goals` para modelar y gestionar primas en el mercado secundario.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+    <script src="script.js"></script>
+</body>
+</html>

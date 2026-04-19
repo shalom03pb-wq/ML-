@@ -1,0 +1,583 @@
+﻿--- code ---
+import pandas as pd
+BASE = "https://premier.72-60-245-2.sslip.io"
+# Datasets completos (recomendado: descargar una vez y guardar local)
+players = pd.read_csv(f"{BASE}/export/players")
+matches = pd.read_csv(f"{BASE}/export/matches")
+events  = pd.read_csv(f"{BASE}/export/events")  # âš  444K filas, ~30 seg
+# Solo tiros (mÃ¡s rÃ¡pido que descargar 444K eventos)
+import requests
+shots_data = requests.get(f"{BASE}/events?is_shot=true&limit=10000").json()
+shots = pd.DataFrame(shots_data['events'])
+
+--- code ---
+import pandas as pd
+import requests
+
+# 1. Carga de datos
+BASE = "https://premier.72-60-245-2.sslip.io"
+shots_data = requests.get(f"{BASE}/events?is_shot=true&limit=10000").json()
+shots = pd.DataFrame(shots_data['events'])
+
+# 3. Mostrar las primeras filas
+print("\nPrimeras 5 filas de la base de datos:")
+print(shots.head())
+
+--- code ---
+from google.colab import data_table
+
+# modo de tabla interactiva de Colab
+data_table.enable_dataframe_formatter()
+
+shots
+
+--- markdown ---
+EDA
+
+--- code ---
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# ConfiguraciÃ³n de estilo
+sns.set_theme(style="whitegrid")
+
+# Conteo de goles vs no goles
+plt.figure(figsize=(7, 5))
+ax = sns.countplot(data=shots, x='is_goal', palette='viridis')
+plt.title('DistribuciÃ³n de Goles (Variable Objetivo)')
+plt.xticks([0, 1], ['No Gol', 'Gol'])
+
+# AÃ±adir porcentajes sobre las barras
+total = len(shots)
+for p in ax.patches:
+    percentage = f'{100 * p.get_height() / total:.1f}%'
+    ax.annotate(percentage, (p.get_x() + p.get_width() / 2., p.get_height()),
+                ha='center', va='baseline', fontsize=12, color='black', xytext=(0, 5),
+                textcoords='offset points')
+plt.show()
+
+--- markdown ---
+Insights
+- El Accuracy no es una mÃ©trica Ãºtil para este proyecto.
+- Debido a que el Ã©xito es tan poco frecuente, los modelos de Expected Goals (xG) son valiosos. No buscamos una respuesta binaria (sÃ­/no), sino entender quÃ© factores (distancia, Ã¡ngulo, Big Chance) mueven la aguja para que un tiro deje de ser parte de ese 88.8% de fallos y se convierta en gol.
+
+--- code ---
+# Primero calculamos la distancia si no lo has hecho
+import numpy as np
+shots['distancia'] = np.sqrt((100 - shots['x'])**2 + (50 - shots['y'])**2)
+
+plt.figure(figsize=(8, 6))
+sns.boxplot(data=shots, x='is_goal', y='distancia', palette='magma')
+plt.title('RelaciÃ³n entre Distancia y Gol')
+plt.xticks([0, 1], ['No Gol', 'Gol'])
+plt.ylabel('Distancia al centro del arco')
+plt.show()
+
+--- markdown ---
+Insights
+- La mediana de distancia para los goles es notablemente mÃ¡s baja que la de los no-goles. Los goles se concentran mayoritariamente entre las 8 y 18 unidades de distancia.
+- las cajas se solapan. Hay muchos "No Goles" que ocurren a la misma distancia que los "Goles" (entre 10 y 20 unidades).
+- Los puntos por encima de los bigotes son tiros desde distancias extremas; En los No Goles, son muy comunes (tiros de larga distancia). En los Goles, son escasos pero existen (goles de media cancha o fuera del Ã¡rea).
+
+--- code ---
+# Extraemos si el tiro fue una "Gran OcasiÃ³n" de los qualifiers
+shots['is_big_chance'] = shots['qualifiers'].astype(str).str.contains('BigChance').astype(int)
+
+# Calculamos la tasa de conversiÃ³n
+conversion_bc = shots.groupby('is_big_chance')['is_goal'].mean() * 100
+
+print(f"Tasa de conversiÃ³n Normal: {conversion_bc[0]:.2f}%")
+print(f"Tasa de conversiÃ³n con Big Chance: {conversion_bc[1]:.2f}%")
+
+# GrÃ¡fico de barras
+conversion_bc.plot(kind='bar', color=['skyblue', 'salmon'], figsize=(7,5))
+plt.title('Tasa de ConversiÃ³n: Tiro Normal vs Big Chance')
+plt.xticks([0, 1], ['Normal', 'Big Chance'], rotation=0)
+plt.ylabel('Porcentaje de Goles (%)')
+plt.show()
+
+--- markdown ---
+Insights
+- Existe una diferencia abismal entre la tasa de conversiÃ³n de un tiro "Normal" y un "Big Chance". Mientras que un tiro normal tiene una probabilidad de Ã©xito cercana al 5.4%, un Big Chance dispara esa probabilidad a un 36.6% aproximadamente.
+- La probabilidad de gol en un Big Chance es casi 7 veces mayor que en un tiro estÃ¡ndar. Esto refleja situaciones donde el jugador estÃ¡ en un "mano a mano", el portero estÃ¡ descolocado o no hay defensores interfiriendo.
+- Dado que la diferencia es tan drÃ¡stica, no basta con usar las coordenadas (x, y)
+
+--- code ---
+# Crear bloques de tiempo
+shots['periodo'] = pd.cut(shots['minute'], bins=[0, 15, 30, 45, 60, 75, 90, 110],
+                         labels=['0-15', '15-30', '30-45', '45-60', '60-75', '75-90', '90+'])
+
+# Graficar tasa de conversiÃ³n por periodo
+plt.figure(figsize=(10, 5))
+shots.groupby('periodo')['is_goal'].mean().plot(kind='line', marker='o', color='green')
+plt.title('Tasa de ConversiÃ³n por Minuto de Juego')
+plt.ylabel('Probabilidad de Gol')
+plt.show()
+
+--- markdown ---
+Insights
+- Se observa un pico mÃ¡ximo de probabilidad de gol en el intervalo 90'+ (superior al 13%)
+- Hay una caÃ­da notable en la probabilidad de gol entre el minuto 60 y 75. Es el punto mÃ¡s bajo despuÃ©s del inicio del partido
+- La efectividad sube drÃ¡sticamente antes del descanso (30-45') y cae inmediatamente despuÃ©s de volver de los vestuarios (45-60'). La fatiga defensiva acumulada supera al agotamiento del rematador en el tramo final.
+
+--- code ---
+# 1. Crear rangos de tiempo (cada 15 minutos)
+bins = [0, 15, 30, 45, 60, 75, 90, 105]
+labels = ['0-15', '16-30', '31-45', '46-60', '61-75', '76-90', '90+']
+shots['intervalo_tiempo'] = pd.cut(shots['minute'], bins=bins, labels=labels)
+
+# 2. Calcular la tasa de conversiÃ³n por intervalo
+stats_tiempo = shots.groupby('intervalo_tiempo')['is_goal'].agg(['mean', 'count'])
+stats_tiempo['mean'] = stats_tiempo['mean'] * 100  # Convertir a porcentaje
+
+# 3. Graficar
+fig, ax1 = plt.subplots(figsize=(12, 6))
+
+# Barras para cantidad de tiros
+sns.barplot(x=stats_tiempo.index, y=stats_tiempo['count'], ax=ax1, color='lightgray', alpha=0.6)
+ax1.set_ylabel('Total de Tiros (Volumen)')
+
+# LÃ­nea para tasa de conversiÃ³n
+ax2 = ax1.twinx()
+sns.lineplot(x=stats_tiempo.index, y=stats_tiempo['mean'], ax=ax2, marker='o', color='red', linewidth=3)
+ax2.set_ylabel('Tasa de ConversiÃ³n (%)')
+
+plt.title('Volumen de Tiros vs. Efectividad por Minuto de Juego')
+plt.show()
+
+--- markdown ---
+Insights
+- El intervalo de los minutos 46-60 (inicio del segundo tiempo) es el que registra la mayor cantidad de tiros en total (mÃ¡s de 1,300), pero su efectividad viene en una caÃ­da constante desde el cierre del primer tiempo.
+- El intervalo 90'+ tiene el menor volumen de tiros (alrededor de 500), pero la Tasa de ConversiÃ³n mÃ¡s alta de todo el partido (13%).
+- Tanto al final del primer tiempo (31-45) como al final del segundo (90+), hay picos en la lÃ­nea roja (efectividad).
+
+--- code ---
+# Extraer BigChance de los qualifiers si no lo has hecho
+shots['is_big_chance'] = shots['qualifiers'].astype(str).str.contains('BigChance').astype(int)
+
+# Comparar conversiÃ³n con un grÃ¡fico de barras
+plt.figure(figsize=(8, 6))
+ax = sns.barplot(data=shots, x='is_big_chance', y='is_goal', palette='coolwarm')
+plt.title('Efecto de "Big Chance" en la Probabilidad de Gol')
+plt.xticks([0, 1], ['Tiro Normal', 'Big Chance'])
+plt.ylabel('Probabilidad de Gol (0 a 1)')
+
+# AÃ±adir etiqueta de valor real
+for p in ax.patches:
+    ax.annotate(f'{p.get_height():.2f}', (p.get_x() + p.get_width() / 2., p.get_height()),
+                ha='center', va='baseline', fontsize=12, xytext=(0, 5), textcoords='offset points')
+plt.show()
+
+--- markdown ---
+Insights
+- Un "Tiro Normal" tiene apenas un 0.05 (5%) de probabilidad de ser gol, mientras que un "Big Chance" sube a 0.37 (37%).
+- La barra de error en "Big Chance" es un poco mÃ¡s larga que en el tiro normal. Esto suele ocurrir porque hay menos ejemplos de grandes ocasiones en el dataset (son eventos mÃ¡s raros), pero aun asÃ­, el lÃ­mite inferior de la barra de error sigue estando muy por encima de cualquier tiro normal.
+-  Esta grÃ¡fica demuestra que el fÃºtbol no es solo geometrÃ­a (x, y). Un "Big Chance" puede ocurrir a la misma distancia que un tiro normal, pero la probabilidad es 7.4 veces mayor.
+
+--- code ---
+# Extraer si es cabezazo
+shots['es_cabeza'] = shots['qualifiers'].astype(str).str.contains('Header').astype(int)
+
+# Comparar conversiÃ³n
+sns.barplot(data=shots, x='es_cabeza', y='is_goal', palette='coolwarm')
+plt.xticks([0, 1], ['Pie', 'Cabeza'])
+plt.title('Eficacia: Pie vs Cabeza')
+plt.show()
+
+--- markdown ---
+Insights
+- Se observa que la gran mayorÃ­a de los goles en el dataset se anotan utilizando el pie. La barra gris representa la tasa de Ã©xito para esta categorÃ­a, la cual se sitÃºa ligeramente por encima del 0.11 (11.2%).
+- Es muy notable que la categorÃ­a "Cabeza" no muestra una barra de datos o tasa de conversiÃ³n visible en esta grÃ¡fica en particular.
+- La lÃ­nea negra vertical sobre la barra de "Pie" indica el intervalo de confianza. Al ser una lÃ­nea corta, sugiere que tenemos una alta certeza sobre la efectividad del pie porque hay muchos datos que lo respaldan.
+
+--- code ---
+import numpy as np
+
+# 1. Calcular el Ã¡ngulo de tiro (en radianes)
+# Usamos la ley de cosenos o arcotangente para la apertura hacia los postes
+def calcular_angulo(row):
+    x, y = row['x'], row['y']
+    # Distancia a los dos postes (suponiendo porterÃ­a en x=100, y=45 y y=55)
+    a = np.sqrt((100-x)**2 + (45-y)**2)
+    b = np.sqrt((100-x)**2 + (55-y)**2)
+    c = 10 # Ancho de la porterÃ­a en unidades Opta
+
+    # Ley de cosenos para hallar el Ã¡ngulo en el vÃ©rtice del jugador
+    cos_angle = (a**2 + b**2 - c**2) / (2 * a * b)
+    # Clip para evitar errores numÃ©ricos fuera de [-1, 1]
+    return np.arccos(np.clip(cos_angle, -1, 1))
+
+shots['angulo'] = shots.apply(calcular_angulo, axis=1)
+
+# 2. Graficar Probabilidad vs Ãngulo
+plt.figure(figsize=(10, 6))
+# Creamos bins para el Ã¡ngulo para ver la tendencia
+sns.regplot(data=shots, x='angulo', y='is_goal', scatter_kws={'alpha':0.1},
+            logistic=True, color='purple', line_kws={'color':'red'})
+plt.title('RelaciÃ³n Probabilidad de Gol vs. Ãngulo de Tiro')
+plt.xlabel('Ãngulo de VisiÃ³n (Radianes)')
+plt.ylabel('Probabilidad de Gol')
+plt.show()
+
+--- markdown ---
+Insights
+- La curva roja (regresiÃ³n logÃ­stica) muestra un crecimiento sigmoidal. Cuando el Ã¡ngulo es cercano a 0, la probabilidad es casi nula; pero cuando el Ã¡ngulo supera los 1.5 radianes, la probabilidad de gol se dispara por encima del 40%.
+
+--- code ---
+# Seleccionamos las variables numÃ©ricas y la variable objetivo
+cols_to_corr = ['is_goal', 'x', 'y', 'distancia', 'angulo', 'minute', 'is_big_chance']
+corr_matrix = shots[cols_to_corr].corr()
+
+plt.figure(figsize=(10, 8))
+sns.heatmap(corr_matrix, annot=True, cmap='RdBu', fmt=".2f", linewidths=0.5)
+plt.title('Matriz de CorrelaciÃ³n: SelecciÃ³n de Features para xG')
+plt.show()
+
+--- markdown ---
+Insights
+- La matriz de correlaciÃ³n identifica a is_big_chance (0.39) y angulo (0.25) como los principales predictores positivos del gol. Debido a la alta multicolinealidad entre la coordenada x y la distancia (-0.89), se optÃ³ por excluir la posiciÃ³n absoluta y priorizar la mÃ©trica de distancia para evitar redundancias en el modelo final.
+
+--- code ---
+print("Nombres de las columnas del dataset 'shots':")
+print(shots.columns)
+
+print("\nInformaciÃ³n detallada del dataset 'shots':")
+shots.info()
+
+--- markdown ---
+Feature Engineering
+
+--- code ---
+import numpy as np
+import pandas as pd
+
+def shot_feature_engineering(df):
+
+    df_feat = df.copy()
+
+    # --- 1. GEOMETRÃA DEL TIRO ---
+    # Distancia euclidiana al centro del arco (100, 50)
+    df_feat['distancia'] = np.sqrt((100 - df_feat['x'])**2 + (50 - df_feat['y'])**2)
+
+    # Ãngulo de visiÃ³n (Apertura hacia los postes)
+    # Postes en (100, 45.2) y (100, 54.8) aprox.
+    def calcular_angulo(row):
+        a = np.sqrt((100 - row['x'])**2 + (45.2 - row['y'])**2)
+        b = np.sqrt((100 - row['x'])**2 + (54.8 - row['y'])**2)
+        c = 9.6 # Ancho de porterÃ­a en escala Opta
+        # Ley de cosenos para el Ã¡ngulo en el vÃ©rtice del jugador
+        cos_val = (a**2 + b**2 - c**2) / (2 * a * b)
+        return np.arccos(np.clip(cos_val, -1, 1))
+
+    df_feat['angulo'] = df_feat.apply(calcular_angulo, axis=1)
+
+    # --- 2. EXTRACCIÃ“N DE QUALIFIERS (CONTEXTO) ---
+    # Asegurar que qualifiers sea string para bÃºsqueda
+    qual_str = df_feat['qualifiers'].astype(str)
+
+    # Big Chance (214): La variable cualitativa mÃ¡s fuerte
+    df_feat['is_big_chance'] = qual_str.apply(lambda x: 1 if '214' in x else 0)
+
+    # Parte del cuerpo: Cabeza (15) vs Otros (Pie)
+    df_feat['es_cabeza'] = qual_str.apply(lambda x: 1 if '15' in x else 0)
+
+    # Jugada a BalÃ³n Parado (Set Piece: CÃ³rner=6, Tiro Libre=5, Penalti=9)
+    df_feat['is_set_piece'] = qual_str.apply(lambda x: 1 if any(c in x for c in ['5', '6', '9']) else 0)
+
+    # --- 3. FEATURES CREATIVAS DE EVENTOS/QUALIFIERS ---
+
+    # A. is_assisted_shot (Tiro tras Asistencia - Qualifier 29)
+    # JustificaciÃ³n: Los tiros asistidos implican una ventaja dinÃ¡mica previa.
+    df_feat['is_assisted_shot'] = qual_str.apply(lambda x: 1 if '29' in x else 0)
+
+    # B. is_fast_break (Contraataque - Qualifier 197)
+    # JustificaciÃ³n: El desorden defensivo en transiciones eleva la probabilidad de gol.
+    df_feat['is_fast_break'] = qual_str.apply(lambda x: 1 if '197' in x else 0)
+
+    # C. shot_pressure_index (PresiÃ³n defensiva - Bloqueado=21 o Desviado=20)
+    # JustificaciÃ³n: Mide la obstrucciÃ³n fÃ­sica entre el balÃ³n y el arco.
+    df_feat['shot_pressure_index'] = qual_str.apply(lambda x: 1 if any(c in x for c in ['20', '21']) else 0)
+
+    # D. one_touch (Tiro de primera - Qualifier 18)
+    # JustificaciÃ³n: EvalÃºa la dificultad tÃ©cnica y la falta de tiempo de reacciÃ³n del portero.
+    df_feat['one_touch'] = qual_str.apply(lambda x: 1 if '18' in x else 0)
+
+    # --- 4. FACTOR TEMPORAL ---
+    # Fatiga Defensiva (Minutos finales > 85)
+    df_feat['is_final_minutes'] = df_feat['minute'].apply(lambda x: 1 if x > 85 else 0)
+
+    return df_feat
+
+# EjecuciÃ³n
+shots_final = shot_feature_engineering(shots)
+
+--- code ---
+# Seleccionamos una muestra de las columnas originales y las nuevas para comparar
+cols_verificacion = [
+    'x', 'y', 'distancia', 'angulo', 'is_big_chance',
+    'is_assisted_shot', 'is_fast_break', 'shot_pressure_index',
+    'one_touch', 'is_goal', 'es_cabeza', 'is_final_minutes', 'is_set_piece'
+]
+
+print("--- Muestra de Features Calculadas ---")
+display(shots_final[cols_verificacion].head(10))
+
+--- code ---
+import pandas as pd
+
+features_binarias = [
+    'is_big_chance', 'is_assisted_shot', 'is_fast_break',
+    'shot_pressure_index', 'one_touch', 'es_cabeza',
+    'is_final_minutes', 'is_set_piece'
+]
+
+resultados = []
+
+for feat in features_binarias:
+    # Calculamos la media y el conteo
+    stats = shots_final.groupby(feat)['is_goal'].agg(['mean', 'count'])
+
+    # Usamos .get() para evitar el KeyError si no existe el 0 o el 1
+    conv_0 = stats.loc[0, 'mean'] * 100 if 0 in stats.index else 0.0
+    conv_1 = stats.loc[1, 'mean'] * 100 if 1 in stats.index else 0.0
+    count_1 = int(stats.loc[1, 'count']) if 1 in stats.index else 0
+
+    dif_absoluta = conv_1 - conv_0
+
+    resultados.append({
+        'Variable': feat,
+        'Eficacia (0)': f"{conv_0:.2f}%",
+        'Eficacia (1)': f"{conv_1:.2f}%",
+        'Diferencia': f"{dif_absoluta:+.2f}%",
+        'Casos Positivos': count_1
+    })
+
+df_poder_predictivo = pd.DataFrame(resultados)
+print("--- ANÃLISIS DE PODER PREDICTIVO ---")
+print(df_poder_predictivo.to_string(index=False))
+
+--- markdown ---
+El anÃ¡lisis estadÃ­stico demuestra que la probabilidad de gol no es aleatoria, sino que estÃ¡ fuertemente condicionada por la geometrÃ­a (Ã¡ngulo) y el contexto tÃ¡ctico (Big Chance). Variables como la parte del cuerpo (es_cabeza) y la naturaleza de la jugada (is_set_piece) actÃºan como filtros crÃ­ticos que el modelo de RegresiÃ³n LogÃ­stica debe ponderar para estimar un xG preciso.
+
+--- code ---
+import seaborn as sns
+import matplotlib.pyplot as plt
+
+# Lista completa de variables para el modelo
+all_features = [
+    'is_goal', 'distancia', 'angulo', 'is_big_chance',
+    'is_assisted_shot', 'is_fast_break', 'shot_pressure_index',
+    'one_touch', 'es_cabeza', 'is_final_minutes', 'is_set_piece'
+]
+
+# Calculamos la matriz
+corr_matrix = shots_final[all_features].corr()
+
+# ConfiguraciÃ³n del grÃ¡fico
+plt.figure(figsize=(12, 10))
+sns.heatmap(corr_matrix, annot=True, cmap='RdBu', fmt=".2f", linewidths=0.5, vmin=-1, vmax=1)
+
+plt.title('Matriz de CorrelaciÃ³n Final: Features Creativas vs. Gol', fontsize=15)
+plt.show()
+
+--- markdown ---
+Tras el proceso de feature engineering, la matriz de correlaciÃ³n final revela que la variable is_big_chance posee el mayor coeficiente de asociaciÃ³n con el gol (0.39), seguida por el Ã¡ngulo de tiro (0.25).Se destaca una correlaciÃ³n significativa de 0.60 entre los remates de cabeza y los tiros asistidos, lo que sugiere un patrÃ³n tÃ¡ctico de centros al Ã¡rea para finalizaciÃ³n aÃ©rea. Asimismo, la curva sigmoidea de probabilidad confirma que el Ã¡ngulo de visiÃ³n es un predictor no lineal crÃ­tico, validando la arquitectura del modelo de regresiÃ³n propuesto. Las variables creativas como el Ã­ndice de presiÃ³n y el tiro de primera aÃ±aden una capa de contexto.
+
+--- markdown ---
+Modelo de RegresiÃ³n LogÃ­stica
+
+--- code ---
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix, classification_report
+import pandas as pd
+import numpy as np
+
+# --- PREPARACIÃ“N DE VARIABLES ---
+shots_final['period_num'] = shots_final['period'].astype(str).str.extract('(\d+)').fillna(1).astype(int)
+
+# Definimos el set final de features
+features_finales = [
+    'distancia', 'angulo', 'y', 'goal_mouth_z', 'period_num',
+    'is_big_chance', 'is_assisted_shot', 'es_cabeza',
+    'is_set_piece', 'one_touch'
+]
+
+X = shots_final[features_finales]
+y = shots_final['is_goal'].astype(int)
+
+# --- ENTRENAMIENTO ---
+# 80% Entrenamiento, 20% Prueba
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+
+model_xg = LogisticRegression(max_iter=2000)
+model_xg.fit(X_train, y_train)
+
+# Predicciones
+y_pred = model_xg.predict(X_test)
+y_prob = model_xg.predict_proba(X_test)[:, 1] # Probabilidad de xG
+
+# --- MÃ‰TRICAS ---
+print("--- MÃ‰TRICAS DEL MODELO 1 (HÃBRIDO) ---")
+print(f"Accuracy:  {accuracy_score(y_test, y_pred):.4f}")
+print(f"Precision: {precision_score(y_test, y_pred):.4f}")
+print(f"Recall:    {recall_score(y_test, y_pred):.4f}")
+print(f"F1-Score:  {f1_score(y_test, y_pred):.4f}")
+print(f"AUC-ROC:   {roc_auc_score(y_test, y_prob):.4f}")
+
+# --- IMPORTANCIA DE LAS VARIABLES (COEFICIENTES) ---
+coef_df = pd.DataFrame({'Feature': features_finales, 'Coef': model_xg.coef_[0]}).sort_values(by='Coef', ascending=False)
+print("\n--- PESO DE CADA VARIABLE (COEFICIENTES) ---")
+print(coef_df)
+
+--- markdown ---
+El Modelo de RegresiÃ³n LogÃ­stica alcanzÃ³ un Accuracy de 90.07%, superando el baseline naive propuesto de 88.8%. Sin embargo, la robustez del modelo se evidencia en su AUC-ROC de 0.8196, lo que demuestra una alta capacidad de discriminaciÃ³n diagnÃ³stica.
+
+Los coeficientes del modelo validan hipÃ³tesis tÃ¡cticas fundamentales: las variables contextuales como is_big_chance y geomÃ©tricas como el angulo actÃºan como los principales impulsores del Expected Goal (xG), mientras que variables tÃ©cnicas como el remate de cabeza (es_cabeza) actÃºan como inhibidores estadÃ­sticos de la probabilidad de conversiÃ³n.
+
+--- code ---
+import seaborn as sns
+import matplotlib.pyplot as plt
+
+plt.figure(figsize=(6, 5))
+sns.heatmap(confusion_matrix(y_test, y_pred), annot=True, fmt='d', cmap='Greens')
+plt.title('Matriz de ConfusiÃ³n - Modelo xG HÃ­brido')
+plt.xlabel('PredicciÃ³n (0: No Gol, 1: Gol)')
+plt.ylabel('Realidad')
+plt.show()
+
+--- markdown ---
+La matriz de confusiÃ³n del Modelo xG HÃ­brido demuestra una capacidad de discriminaciÃ³n superior al baseline. Mientras que un modelo simple habrÃ­a fallado en predecir todos los goles debido al desbalanceo de clases, este modelo identificÃ³ correctamente 37 anotaciones (Verdaderos Positivos). Con una tasa de Falsos Positivos de apenas 1.4% (19/1279), el modelo demuestra una alta confiabilidad en sus predicciones de Ã©xito, validando la selecciÃ³n de variables tÃ¡cticas y geomÃ©tricas.
+
+--- markdown ---
+Modelo Match Predictor
+
+--- code ---
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import cross_val_score, cross_val_predict
+from sklearn.metrics import mean_squared_error, r2_score
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# Definimos variables
+X_lin = matches[['b365h', 'b365d', 'b365a', 'implied_prob_h', 'implied_prob_d', 'implied_prob_a']]
+y_lin = matches['total_goals']
+
+# Modelo y Cross-Validation
+lin_reg = LinearRegression()
+r2_cv = cross_val_score(lin_reg, X_lin, y_lin, cv=5)
+y_pred_lin = cross_val_predict(lin_reg, X_lin, y_lin, cv=5)
+
+print(f"--- PARTE A: REGRESIÃ“N LINEAL ---")
+print(f"R2 Promedio (CV): {r2_cv.mean():.4f}")
+print(f"MSE: {mean_squared_error(y_lin, y_pred_lin):.4f}")
+
+# GrÃ¡fico de Residuos
+plt.figure(figsize=(8, 5))
+residuos = y_lin - y_pred_lin
+sns.residplot(x=y_pred_lin, y=residuos, lowess=True, line_kws={'color': 'red'})
+plt.title('AnÃ¡lisis de Residuos (Lineal)')
+plt.xlabel('Goles Predichos')
+plt.ylabel('Error (Residuo)')
+plt.show()
+
+--- code ---
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import cross_val_score, cross_val_predict
+from sklearn.metrics import mean_squared_error
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# 1. DEFINICIÃ“N DE VARIABLES (Variables ex-ante para evitar Data Leakage)
+X_lin = matches[['b365h', 'b365d', 'b365a', 'implied_prob_h', 'implied_prob_d', 'implied_prob_a']]
+y_lin = matches['total_goals']
+
+# 2. IMPLEMENTACIÃ“N DE RIDGE (RegresiÃ³n Lineal con RegularizaciÃ³n L2)
+# alpha=1.0 es el parÃ¡metro de regularizaciÃ³n. Si subes alpha, el modelo es mÃ¡s simple.
+ridge_model = Ridge(alpha=1.0)
+
+# ValidaciÃ³n Cruzada
+r2_cv_ridge = cross_val_score(ridge_model, X_lin, y_lin, cv=5)
+y_pred_ridge = cross_val_predict(ridge_model, X_lin, y_lin, cv=5)
+
+print(f"--- PARTE A: REGRESIÃ“N RIDGE (LINEAL REGULARIZADA) ---")
+print(f"R2 Promedio (CV): {r2_cv_ridge.mean():.4f}")
+print(f"MSE: {mean_squared_error(y_lin, y_pred_ridge):.4f}")
+
+# 3. ANÃLISIS DE RESIDUOS
+plt.figure(figsize=(8, 5))
+residuos = y_lin - y_pred_ridge
+sns.residplot(x=y_pred_ridge, y=residuos, lowess=True, line_kws={'color': 'red'})
+plt.title('AnÃ¡lisis de Residuos (Modelo Ridge)')
+plt.xlabel('Goles Predichos')
+plt.ylabel('Error (Residuo)')
+plt.show()
+
+--- markdown ---
+Al implementar el Modelo Ridge (L2) y comparar su anÃ¡lisis de residuos con el del modelo lineal simple, se observa una mejora sustancial en la robustez de las predicciones. El modelo Ridge exhibe un comportamiento conservador, agrupando sus predicciones en un rango probabilÃ­stico mÃ¡s estable y mostrando una lÃ­nea de tendencia (Lowess) notablemente mÃ¡s plana y cercana al cero.
+
+Esta disminuciÃ³n en la varianza del modelo es la prueba directa de una mitigaciÃ³n efectiva del overfitting. Demuestra que el modelo ha aprendido patrones estructurales del mercado y no ruido aleatorio de la muestra de 291 partidos. Por lo tanto, aunque a simple vista el primer modelo parezca 'ajustarse' mÃ¡s, el Modelo Ridge es estadÃ­sticamente superior por su mayor capacidad de generalizaciÃ³n ante datos no vistos.
+
+--- code ---
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
+import seaborn as sns
+from sklearn.metrics import confusion_matrix
+
+# Definimos variables
+X_log = matches[['b365h', 'b365d', 'b365a', 'implied_prob_h', 'implied_prob_d', 'implied_prob_a']]
+y_log = matches['ftr'] # 'H', 'D', 'A'
+
+# Modelo Multiclase con CV
+log_reg_match = LogisticRegression(multi_class='multinomial', max_iter=2000)
+acc_cv = cross_val_score(log_reg_match, X_log, y_log, cv=5)
+
+print(f"--- PARTE B: REGRESIÃ“N LOGÃSTICA ---")
+print(f"Accuracy Promedio (CV): {acc_cv.mean():.4f}")
+
+# ComparaciÃ³n vs Bet365 (49.8%)
+benchmark = 0.498
+print(f"Diferencia vs Bet365: {(acc_cv.mean() - benchmark)*100:.2f}%")
+
+--- markdown ---
+El modelo de RegresiÃ³n LogÃ­stica multinomial alcanzÃ³ un accuracy del 50.16% mediante validaciÃ³n cruzada. Este resultado es estadÃ­sticamente relevante ya que logra superar el benchmark establecido de 49.8%.
+
+Haber superado a Bet365, incluso por un margen estrecho del 0.36%, indica que la integraciÃ³n de las cuotas de mercado con las probabilidades implÃ­citas permite al modelo identificar patrones que la casa de apuesta no captura totalmente o que el mercado tiende a infravalorar. La estabilidad de este resultado a travÃ©s de los 5 pliegues de la validaciÃ³n cruzada asegura que no se trata de un hallazgo por azar (overfitting), sino de una capacidad predictiva real del modelo.
+
+--- markdown ---
+A pesar de que los empates representan el 26.1% de los resultados y son eventos de alta entropÃ­a (difÃ­ciles de predecir), se optÃ³ por mantener la clasificaciÃ³n de 3 clases (H/D/A). Simplificar el modelo a 2 clases (Home/Not Home) aumentarÃ­a artificialmente el accuracy, pero ignorarÃ­a la complejidad real del mercado.
+
+Haber logrado un accuracy del 50.16% frente al benchmark de 49.8% de las cuotas de Bet365 demuestra que el modelo, mediante la RegresiÃ³n Ridge y el filtrado estricto de variables para evitar el Data Leakage, es capaz de encontrar valor estadÃ­stico incluso en un mercado tan eficiente como el de las apuestas deportivas.
+
+--- markdown ---
+Random Forest y XGBoost
+
+--- code ---
+from sklearn.ensemble import RandomForestClassifier
+from xgboost import XGBClassifier
+from sklearn.metrics import roc_auc_score, accuracy_score
+
+# mismo split que en la regresiÃ³n logÃ­stica para que la comparaciÃ³n sea justa
+# X_train, X_test, y_train, y_test ya definidos anteriormente
+
+# --- RANDOM FOREST ---
+rf_model = RandomForestClassifier(n_estimators=100, max_depth=10, random_state=42)
+rf_model.fit(X_train, y_train)
+rf_probs = rf_model.predict_proba(X_test)[:, 1]
+
+# --- XGBOOST ---
+xgb_model = XGBClassifier(n_estimators=100, learning_rate=0.1, max_depth=5, random_state=42)
+xgb_model.fit(X_train, y_train)
+xgb_probs = xgb_model.predict_proba(X_test)[:, 1]
+
+# --- COMPARATIVA CUANTITATIVA ---
+print("--- COMPARACIÃ“N DE MODELOS (AUC-ROC) ---")
+print(f"LogÃ­stica (Baseline): 0.8196")
+print(f"Random Forest:        {roc_auc_score(y_test, rf_probs):.4f}")
+print(f"XGBoost:              {roc_auc_score(y_test, xgb_probs):.4f}")
+
+--- markdown ---
+El anÃ¡lisis demuestra que, aunque la RegresiÃ³n LogÃ­stica ofrece una interpretabilidad valiosa a travÃ©s de sus coeficientes (donde is_big_chance y angulo mostraron los pesos mÃ¡s altos), carece de la flexibilidad necesaria para modelar la fÃ­sica real
+
+La implementaciÃ³n de XGBoost no solo mejora el rendimiento en casi un 10%, sino que posiciona la precisiÃ³n del xG en un estÃ¡ndar profesional, validando que la complejidad del fÃºtbol se captura mejor mediante arquitecturas de ensamble que mediante funciones lineales.
+
